@@ -180,6 +180,9 @@ export type RichTextNode = Node<RichTextNodeData, 'richText'>
 export type TimelineNode = Node<TimelineNodeData, 'timeline'>
 export type ClaimNode = Node<ClaimNodeData, 'claim'>
 export type QuestionNode = Node<QuestionNodeData, 'question'>
+/** A bar connections pass through ("cable tie"); its size is the node's width/height. */
+export type BundleNodeData = { label?: string }
+export type BundleNode = Node<BundleNodeData, 'bundle'>
 
 export type MindNode =
   | ItemNode
@@ -193,6 +196,7 @@ export type MindNode =
   | TimelineNode
   | ClaimNode
   | QuestionNode
+  | BundleNode
 export type MindNodeType = MindNode['type']
 
 export const EDGE_SHAPES = ['bezier', 'straight', 'step', 'smoothstep'] as const
@@ -215,6 +219,8 @@ export type RelationEdgeData = {
   note?: string
   /** Arrowheads; unset uses the relation's own (an arrow at the end, or none for `related`/`context`). */
   arrow?: EdgeArrow
+  /** Bundle bar (node id) the line passes through; overrides its own bend points. */
+  via?: string
   /** Line routing style; falls back to the global default. */
   shape?: EdgeShape
   /** Legacy single bend point (boards before waypoints); read as `points: [bend]`. */

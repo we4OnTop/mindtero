@@ -108,6 +108,7 @@ const MINIMAP_COLORS: Record<string, string> = {
   creator: 'var(--rel-extends)',
   collection: 'var(--rel-method)',
   frame: 'transparent',
+  bundle: 'var(--color-muted-foreground)',
 }
 
 /**
@@ -274,6 +275,15 @@ export function BoardCanvas() {
       }
       if (event.key === 'Escape') {
         setTool('select')
+        return
+      }
+      if (event.key.toLowerCase() === 'b' && !useSettings.getState().viewOnly) {
+        const { boards, activeBoardId, bundleEdges } = useBoards.getState()
+        const board = boards[activeBoardId ?? '']
+        const selected = (board?.edges ?? []).filter((edge) => edge.selected)
+        // With a bar selected too, the lines join that bar instead of a new one.
+        const bar = board?.nodes.find((node) => node.selected && node.type === 'bundle')
+        if (selected.length) bundleEdges(selected.map((edge) => edge.id), bar?.id)
         return
       }
       if (event.key.toLowerCase() === 'r' && !useSettings.getState().viewOnly) {

@@ -1,4 +1,5 @@
 import type { NodeTypes } from '@xyflow/react'
+import { BundleNodeView } from './bundle-node'
 import { CollectionNodeView, CreatorNodeView, TagNodeView } from './chip-nodes'
 import { FrameNodeView } from './frame-node'
 import { ImageNodeView } from './image-node'
@@ -22,4 +23,5 @@ export const nodeTypes = {
   timeline: TimelineNodeView,
   claim: ClaimNodeView,
   question: QuestionNodeView,
+  bundle: BundleNodeView,
 } satisfies NodeTypes

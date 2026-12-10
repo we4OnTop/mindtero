@@ -1,4 +1,4 @@
-import { ArrowLeftRight, BookOpen, Layers, MousePointerClick, Tags, Trash2 } from 'lucide-react'
+import { ArrowLeftRight, BookOpen, Cable, Layers, MousePointerClick, Tags, Trash2 } from 'lucide-react'
 import { useState } from 'react'
 import { toast } from 'sonner'
 import { Badge } from '@/components/ui/badge'
@@ -443,6 +443,65 @@ function BoardSummary() {
   )
 }
 
+function EdgesSelection({ edges }: { edges: MindEdge[] }) {
+  const bundleEdges = useBoards((state) => state.bundleEdges)
+  const reverseEdges = useBoards((state) => state.reverseEdges)
+  const viewOnly = useSettings((state) => state.viewOnly)
+  const ids = edges.map((edge) => edge.id)
+  return (
+    <div className="space-y-3 p-4">
+      <h2 className="text-base font-semibold">{edges.length} connections selected</h2>
+      <Button size="sm" className="w-full" disabled={viewOnly} onClick={() => bundleEdges(ids)}>
+        <Cable /> Bundle these lines (B)
+      </Button>
+      <Button size="sm" variant="outline" className="w-full" disabled={viewOnly} onClick={() => reverseEdges(ids)}>
+        <ArrowLeftRight /> Reverse direction (R)
+      </Button>
+      <p className="text-muted-foreground text-xs">
+        Bundled lines run side by side through a bar you can move and make longer. Each
+        stays its own connection.
+      </p>
+    </div>
+  )
+}
+
+function BundleInspector({ bar, lines }: { bar: MindNode; lines: MindEdge[] }) {
+  const board = useActiveBoard()
+  const bundleEdges = useBoards((state) => state.bundleEdges)
+  const updateEdgeData = useBoards((state) => state.updateEdgeData)
+  const commit = useBoards((state) => state.commit)
+  const viewOnly = useSettings((state) => state.viewOnly)
+  const inside = (board?.edges ?? []).filter((edge) => edge.data?.via === bar.id)
+  return (
+    <div className="space-y-3 p-4">
+      <h2 className="text-base font-semibold">Bundle</h2>
+      <p className="text-muted-foreground text-xs">
+        {inside.length} line{inside.length === 1 ? '' : 's'} pass through. Drag the bar to move them, pull its grips to
+        make it longer or turn it on its side.
+      </p>
+      {lines.length > 0 && (
+        <Button size="sm" className="w-full" disabled={viewOnly} onClick={() => bundleEdges(lines.map((edge) => edge.id), bar.id)}>
+          <Cable /> Add {lines.length} selected line{lines.length === 1 ? '' : 's'} (B)
+        </Button>
+      )}
+      {inside.length > 0 && (
+        <Button
+          size="sm"
+          variant="outline"
+          className="w-full"
+          disabled={viewOnly}
+          onClick={() => {
+            commit()
+            for (const edge of inside) updateEdgeData(edge.id, { via: undefined })
+          }}
+        >
+          Release all lines
+        </Button>
+      )}
+    </div>
+  )
+}
+
 export function InspectorPanel() {
   const board = useActiveBoard()
   const selectedNodes = (board?.nodes ?? []).filter((node) => node.selected)
@@ -468,7 +527,12 @@ export function InspectorPanel() {
     else content = <BoardSummary />
   } else if (selectedEdges.length === 1) {
     content = <EdgeInspector edge={selectedEdges[0]!} />
+  } else if (selectedEdges.length > 1) {
+    content = <EdgesSelection edges={selectedEdges} />
   }
+  // A bar picked together with lines: offer to put the lines into it.
+  const bar = selectedNodes.length === 1 && selectedNodes[0]!.type === 'bundle' ? selectedNodes[0]! : null
+  if (bar) content = <BundleInspector bar={bar} lines={selectedEdges} />
 
   return (
     <ScrollArea className="h-full">

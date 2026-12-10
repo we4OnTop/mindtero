@@ -26,6 +26,7 @@ import { cn } from '@/lib/utils'
 import { useSettings } from '@/lib/settings'
 import { RELATIONS, RELATION_KINDS, relationSpec } from '../relations'
 import { useBoards } from '../store'
+import { bundleLanes } from '../bundles'
 import { isOutlineShape } from '../nodes/card-look'
 import { CORNER_OPTIONS, DEFAULT_RADIUS, edgeWaypoints, orthogonalize, outlinePoint, polylineMidpoint, roundedPolylinePath, splinePath, type Point } from './edge-path'
 import { EDGE_ARROWS, EDGE_SHAPES, EDGE_SHAPE_LABELS, type EdgeArrow, type EdgeShape, type MindEdge, type MindNode } from '../types'
@@ -93,6 +94,8 @@ function borderAnchor(
   fallbackY: number,
   otherX: number,
   otherY: number,
+  /** Leave only through the left/right (`horizontal`) or top/bottom sides; bundles use it. */
+  axis?: 'horizontal' | 'vertical',
 ): { x: number; y: number; position: Position } {
   const width = node?.measured.width ?? node?.width
   const height = node?.measured.height ?? node?.height
@@ -109,7 +112,7 @@ function borderAnchor(
   if (isOutlineShape(shape)) {
     const point = outlinePoint(shape, center, width / 2, height / 2, { x: otherX, y: otherY })
     const position =
-      Math.abs(dx) / width >= Math.abs(dy) / height
+      (axis ? axis === 'horizontal' : Math.abs(dx) / width >= Math.abs(dy) / height)
         ? dx > 0 ? Position.Right : Position.Left
         : dy > 0 ? Position.Bottom : Position.Top
     return { ...point, position }
@@ -119,7 +122,7 @@ function borderAnchor(
   const horizontal = Math.abs(dx) / (width / 2)
   const vertical = Math.abs(dy) / (height / 2)
 
-  if (horizontal >= vertical) {
+  if (axis ? axis === 'horizontal' : horizontal >= vertical) {
     const side = dx > 0 ? Position.Right : Position.Left
     return {
       x: dx > 0 ? origin.x + width : origin.x,
@@ -160,7 +163,9 @@ function buildPath(
   targetPosition: Position,
   waypoints: Point[],
   radius: number,
+  bundled = false,
 ): [string, number, number] {
+  if (bundled && shape === 'bezier') return bundlePath(source, sourcePosition, waypoints[0]!, waypoints[1]!, target, targetPosition)
   if (waypoints.length) {
     const vertices = [source, ...waypoints, target]
     const route =
@@ -204,8 +209,64 @@ function buildPath(
   }
 }
 
+const OUTWARD: Record<Position, Point> = {
+  [Position.Left]: { x: -1, y: 0 },
+  [Position.Right]: { x: 1, y: 0 },
+  [Position.Top]: { x: 0, y: -1 },
+  [Position.Bottom]: { x: 0, y: 1 },
+}
+
+/** S-curves into and out of a bundle lane that cross the bar square-on. */
+function bundlePath(
+  source: Point,
+  sourcePosition: Position,
+  entry: Point,
+  exit: Point,
+  target: Point,
+  targetPosition: Position,
+): [string, number, number] {
+  const length = Math.hypot(exit.x - entry.x, exit.y - entry.y) || 1
+  const across = { x: (exit.x - entry.x) / length, y: (exit.y - entry.y) / length }
+  const k1 = Math.max(30, Math.hypot(entry.x - source.x, entry.y - source.y) / 2)
+  const k2 = Math.max(30, Math.hypot(target.x - exit.x, target.y - exit.y) / 2)
+  const out = OUTWARD[sourcePosition]
+  const into = OUTWARD[targetPosition]
+  const path =
+    `M ${source.x} ${source.y} C ${source.x + out.x * k1} ${source.y + out.y * k1}, ${entry.x - across.x * k1} ${entry.y - across.y * k1}, ${entry.x} ${entry.y}` +
+    ` L ${exit.x} ${exit.y}` +
+    ` C ${exit.x + across.x * k2} ${exit.y + across.y * k2}, ${target.x + into.x * k2} ${target.y + into.y * k2}, ${target.x} ${target.y}`
+  // Label on the outgoing half, clear of the bar.
+  return [path, (exit.x + target.x) / 2, (exit.y + target.y) / 2]
+}
+
 /** Within this many flow px of a neighbour's x or y, a dragged waypoint snaps level with it. */
 const SNAP = 8
+
+/** The two points where a bundled line enters and leaves its lane, or null when not bundled. */
+function laneThrough(
+  bundle: InternalNode<MindNode> | undefined,
+  lane: string | null,
+  from: Point,
+  to: Point,
+): Point[] | null {
+  const width = bundle?.measured.width ?? bundle?.width
+  const height = bundle?.measured.height ?? bundle?.height
+  const origin = bundle?.internals.positionAbsolute
+  if (!lane || !origin || !width || !height) return null
+  const [index, count] = lane.split('/').map(Number) as [number, number]
+  const t = (index + 0.5) / count
+  const half = 10
+  if (height >= width) {
+    const x = origin.x + width / 2
+    const y = origin.y + height * t
+    const side = to.x >= from.x ? 1 : -1
+    return [{ x: x - side * half, y }, { x: x + side * half, y }]
+  }
+  const x = origin.x + width * t
+  const y = origin.y + height / 2
+  const side = to.y >= from.y ? 1 : -1
+  return [{ x, y: y - side * half }, { x, y: y + side * half }]
+}
 
 function RelationEdgeComponent({
   id,
@@ -224,12 +285,21 @@ function RelationEdgeComponent({
   const sourceCenter = edgeCenter(sourceNode, { x: sourceX, y: sourceY })
   const targetCenter = edgeCenter(targetNode, { x: targetX, y: targetY })
 
-  const waypoints = edgeWaypoints(data)
+  // Bundled: two points across the bar on this line's lane, so it crosses the bar square-on.
+  const bundle = useInternalNode<MindNode>(data?.via ?? '')
+  const lane = useBoards((state) => {
+    const board = data?.via && state.activeBoardId ? state.boards[state.activeBoardId] : undefined
+    return board ? (bundleLanes(board.nodes, board.edges).get(id) ?? null) : null
+  })
+  const bundled = laneThrough(bundle, lane, sourceCenter, targetCenter)
+  const waypoints = bundled ?? edgeWaypoints(data)
   // With waypoints, each end leaves the card on the side facing its nearest waypoint.
   const sourceFacing = waypoints[0] ?? targetCenter
   const targetFacing = waypoints[waypoints.length - 1] ?? sourceCenter
-  const sourceAnchor = borderAnchor(sourceNode, sourceX, sourceY, sourceFacing.x, sourceFacing.y)
-  const targetAnchor = borderAnchor(targetNode, targetX, targetY, targetFacing.x, targetFacing.y)
+  // Bundled lines leave their cards on the sides facing across the bar, so they fan in cleanly.
+  const axis = bundled ? (bundled[0]!.y === bundled[1]!.y ? 'horizontal' : 'vertical') : undefined
+  const sourceAnchor = borderAnchor(sourceNode, sourceX, sourceY, sourceFacing.x, sourceFacing.y, axis)
+  const targetAnchor = borderAnchor(targetNode, targetX, targetY, targetFacing.x, targetFacing.y, axis)
 
   const spec = relationSpec(data?.kind)
   const updateEdgeData = useBoards((state) => state.updateEdgeData)
@@ -262,6 +332,7 @@ function RelationEdgeComponent({
     targetAnchor.position,
     waypoints,
     radius,
+    Boolean(bundled),
   )
 
   // Untyped "related" edges stay unlabelled to keep dense boards readable; selecting
@@ -327,7 +398,7 @@ function RelationEdgeComponent({
 
   // Segments between source, waypoints and target; a "+" in the middle of each adds a waypoint.
   const controls = [sourceAnchor, ...waypoints, targetAnchor]
-  const editing = selected && !viewOnly && !derivedCount
+  const editing = selected && !viewOnly && !derivedCount && !bundled
 
   return (
     <>
@@ -426,7 +497,12 @@ function RelationEdgeComponent({
                     ))}
                   </>
                 )}
-                {waypoints.length > 0 && (
+                {data?.via && (
+                  <DropdownMenuItem onSelect={() => updateEdgeData(id, { via: undefined })}>
+                    Take out of bundle
+                  </DropdownMenuItem>
+                )}
+                {!bundled && waypoints.length > 0 && (
                   <DropdownMenuItem onSelect={() => updateEdgeData(id, { points: undefined, bend: undefined })}>
                     Remove bend points
                   </DropdownMenuItem>

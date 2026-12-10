@@ -13,6 +13,7 @@ import { persist } from 'zustand/middleware'
 import { useShallow } from 'zustand/react/shallow'
 import { debouncedIdbStorage } from '@/lib/idb-storage'
 import { normalizeBoard } from './board-io'
+import { newBundleRect } from './bundles'
 import { DEFAULT_RELATION, type RelationKind } from './relations'
 import {
   nodeId,
@@ -72,6 +73,8 @@ export interface BoardsState {
   setNodeAccent: (id: string, accent: Accent) => void
   removeNodes: (ids: string[]) => void
   removeEdges: (ids: string[]) => void
+  /** Routes connections through a bundle bar: `bundleId`, or a new bar across them. */
+  bundleEdges: (ids: string[], bundleId?: string) => void
   /** Swaps start and end of connections, keeping their route. */
   reverseEdges: (ids: string[]) => void
   /** Replaces snapshots for item nodes whose keys are present in `snapshots`. */
@@ -332,6 +335,25 @@ export const useBoards = create<BoardsState>()(
           })),
 
         setNodeAccent: (id, accent) => get().updateNodeData(id, { accent } as Partial<MindNode['data']>),
+
+        bundleEdges: (ids, bundleId) => {
+          const { activeBoardId, boards } = get()
+          const board = activeBoardId ? boards[activeBoardId] : undefined
+          const chosen = board?.edges.filter((edge) => ids.includes(edge.id) && !edge.data?.derived) ?? []
+          if (!board || chosen.length === 0) return
+          pushHistory()
+          const rect = newBundleRect(board.nodes, chosen)
+          const bar: MindNode | null = bundleId
+            ? null
+            : { id: `bundle:${nanoid(8)}`, type: 'bundle', position: { x: rect.x, y: rect.y }, width: rect.width, height: rect.height, data: {} }
+          const via = bundleId ?? bar!.id
+          mutateActive((current) => ({
+            nodes: bar ? [...current.nodes, bar] : current.nodes,
+            edges: current.edges.map((edge) =>
+              chosen.some((entry) => entry.id === edge.id) ? { ...edge, data: { kind: DEFAULT_RELATION, ...edge.data, via } } : edge,
+            ),
+          }))
+        },
 
         reverseEdges: (ids) => {
           const wanted = new Set(ids)

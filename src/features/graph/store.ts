@@ -9,9 +9,9 @@ import {
 } from '@xyflow/react'
 import { nanoid } from 'nanoid'
 import { create } from 'zustand'
-import { createJSONStorage, persist } from 'zustand/middleware'
+import { persist } from 'zustand/middleware'
 import { useShallow } from 'zustand/react/shallow'
-import { idbStorage } from '@/lib/idb-storage'
+import { debouncedIdbStorage } from '@/lib/idb-storage'
 import { normalizeBoard } from './board-io'
 import { DEFAULT_RELATION, type RelationKind } from './relations'
 import {
@@ -439,7 +439,7 @@ export const useBoards = create<BoardsState>()(
         }
         return { ...state, boards } as BoardsState
       },
-      storage: createJSONStorage(() => idbStorage),
+      storage: debouncedIdbStorage<Pick<BoardsState, 'boards' | 'order' | 'activeBoardId'>>(),
       partialize: ({ boards, order, activeBoardId }) => ({ boards, order, activeBoardId }),
     },
   ),

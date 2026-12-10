@@ -15,6 +15,7 @@ import { quoteOpenPdfUrl } from '../quote-parse'
 import { ACCENT_CLASSES, ACCENT_LABELS } from '../accents'
 import { createTagFrame, frameBounds } from '../factory'
 import { EDGE_SHAPES, EDGE_SHAPE_LABELS } from '../types'
+import { CORNER_OPTIONS, DEFAULT_RADIUS } from '../edges/edge-path'
 import { RELATIONS, RELATION_KINDS } from '../relations'
 import { useActiveBoard, useBoards } from '../store'
 import { ACCENTS, type Accent, type MindEdge, type MindNode } from '../types'
@@ -175,9 +176,23 @@ function EdgeInspector({ edge }: { edge: MindEdge }) {
             </Button>
           ))}
         </div>
+        {shape !== 'bezier' && (
+          <div className="grid grid-cols-2 gap-1.5">
+            {CORNER_OPTIONS.map((option) => (
+              <Button
+                key={option.radius}
+                size="sm"
+                variant={(edge.data?.radius ?? DEFAULT_RADIUS[shape]) === option.radius ? 'secondary' : 'outline'}
+                onClick={() => updateEdgeData(edge.id, { radius: option.radius })}
+              >
+                {option.label}
+              </Button>
+            ))}
+          </div>
+        )}
         <p className="text-muted-foreground text-xs">
-          To bend the line by hand: select it on the canvas and drag the round
-          handle at its middle.
+          To route the line by hand: select it on the canvas and drag a small “+”
+          to add a bend point. Drag points to move them, double-click to remove one.
         </p>
       </div>
 

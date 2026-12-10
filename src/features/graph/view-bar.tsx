@@ -12,7 +12,7 @@ import {
 import { Separator } from '@/components/ui/separator'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { cn } from '@/lib/utils'
-import { findGaps } from './argument'
+import { boardGaps } from './argument'
 import { useCanvasUi } from './canvas-ui'
 import { DetailSwitch } from './detail-switch'
 import { useBoards } from './store'
@@ -34,7 +34,7 @@ function useQuestions(): { id: string; code: string; text: string }[] {
 function useGapCount(): number {
   return useBoards((state) => {
     const board = state.activeBoardId ? state.boards[state.activeBoardId] : undefined
-    return board ? findGaps(board.nodes, board.edges).length : 0
+    return board ? boardGaps(board.nodes, board.edges).length : 0
   })
 }
 

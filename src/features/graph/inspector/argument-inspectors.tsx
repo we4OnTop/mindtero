@@ -6,7 +6,7 @@ import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { useSettings } from '@/lib/settings'
 import { cn } from '@/lib/utils'
-import { claimEvidence, findGaps, isEvidence, questionScope, type GapSeverity } from '../argument'
+import { claimEvidence, boardGaps, isEvidence, questionScope, type GapSeverity } from '../argument'
 import { cardLabel, normalizeTag, tagCounts } from '../board-search'
 import { useCanvasUi } from '../canvas-ui'
 import { CLAIM_STATUS } from '../claim-status'
@@ -250,7 +250,7 @@ export function GapList() {
   const focusNode = useFocusNode()
   if (!board) return null
   const byId = new Map(board.nodes.map((node) => [node.id, node]))
-  const gaps = findGaps(board.nodes, board.edges)
+  const gaps = boardGaps(board.nodes, board.edges)
 
   return (
     <section className="space-y-2">

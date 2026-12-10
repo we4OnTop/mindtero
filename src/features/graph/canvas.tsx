@@ -22,7 +22,7 @@ import { useSettings } from '@/lib/settings'
 import { cn } from '@/lib/utils'
 import { hasDroppableContent, MAX_IMAGE_BYTES, nodesFromFiles, nodesFromText, transferText } from './canvas-drop'
 import { effectiveTool, PLACEMENT_TOOLS, TOOL_SHORTCUTS, TOOLS, useCanvasUi, type Tool } from './canvas-ui'
-import { findGaps, questionScope, type Gap } from './argument'
+import { boardGaps, questionScope, type Gap } from './argument'
 import { BoardSearch } from './board-search-dialog'
 import { inheritedTags } from './board-search'
 import { ViewBar } from './view-bar'
@@ -335,7 +335,7 @@ export function BoardCanvas() {
     const membership = detail === 'all' ? null : frameMembership(nodes)
     if (membership) for (const id of hiddenAtLevel(nodes, detail, membership)) hidden.add(id)
 
-    const gaps = showGaps ? findGaps(nodes, edges) : []
+    const gaps = showGaps ? boardGaps(board?.nodes ?? [], edges) : []
     const gapIds = new Set(gaps.map((gap) => gap.nodeId))
 
     const viewNodes =
@@ -372,6 +372,8 @@ export function BoardCanvas() {
   // Tags inherited from tag groups, shared with the cards. Only pushed when they
   // actually changed, so dragging a card does not re-render every other card.
   useEffect(() => {
+    // Recomputed on drop; mid-drag frames would only repeat the same answer.
+    if (board?.nodes.some((node) => node.dragging)) return
     const next = inheritedTags(board?.nodes ?? [])
     const key = JSON.stringify([...next])
     if (key === inheritedKey.current) return

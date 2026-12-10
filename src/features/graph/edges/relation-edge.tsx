@@ -24,6 +24,7 @@ import { cn } from '@/lib/utils'
 import { useSettings } from '@/lib/settings'
 import { RELATIONS, RELATION_KINDS, relationSpec } from '../relations'
 import { useBoards } from '../store'
+import { CORNER_OPTIONS, DEFAULT_RADIUS, edgeWaypoints, orthogonalize, polylineMidpoint, roundedPolylinePath, splinePath, type Point } from './edge-path'
 import { EDGE_SHAPES, EDGE_SHAPE_LABELS, type EdgeShape, type MindEdge, type MindNode } from '../types'
 
 export const markerId = (kind: string) => `mindtero-arrow-${kind}`
@@ -131,21 +132,25 @@ export function resolveShape(shape: EdgeShape | undefined, fallback: EdgeShape):
   return shape ?? fallback
 }
 
-/** SVG path for the chosen routing style; `bend` replaces the bezier midpoint. */
+/** SVG path for the chosen routing style, routed through any waypoints. */
 function buildPath(
   shape: EdgeShape,
-  source: { x: number; y: number },
+  source: Point,
   sourcePosition: Position,
-  target: { x: number; y: number },
+  target: Point,
   targetPosition: Position,
-  bend?: { x: number; y: number },
+  waypoints: Point[],
+  radius: number,
 ): [string, number, number] {
-  if (bend) {
-    const path =
-      shape === 'straight'
-        ? `M ${source.x} ${source.y} L ${bend.x} ${bend.y} L ${target.x} ${target.y}`
-        : `M ${source.x} ${source.y} C ${source.x + (bend.x - source.x) * 0.6} ${source.y + (bend.y - source.y) * 0.6}, ${target.x + (bend.x - target.x) * 0.6} ${target.y + (bend.y - target.y) * 0.6}, ${target.x} ${target.y}`
-    return [path, bend.x, bend.y]
+  if (waypoints.length) {
+    const vertices = [source, ...waypoints, target]
+    const route =
+      shape === 'step' || shape === 'smoothstep'
+        ? orthogonalize(vertices, sourcePosition === Position.Left || sourcePosition === Position.Right)
+        : vertices
+    const path = shape === 'bezier' ? splinePath(route) : roundedPolylinePath(route, radius)
+    const mid = polylineMidpoint(route)
+    return [path, mid.x, mid.y]
   }
 
   switch (shape) {
@@ -162,7 +167,7 @@ function buildPath(
         targetX: target.x,
         targetY: target.y,
         targetPosition,
-        borderRadius: shape === 'step' ? 0 : 12,
+        borderRadius: radius,
       })
       return [path, labelX, labelY]
     }
@@ -179,6 +184,9 @@ function buildPath(
     }
   }
 }
+
+/** Within this many flow px of a neighbour's x or y, a dragged waypoint snaps level with it. */
+const SNAP = 8
 
 function RelationEdgeComponent({
   id,
@@ -197,8 +205,12 @@ function RelationEdgeComponent({
   const sourceCenter = edgeCenter(sourceNode, { x: sourceX, y: sourceY })
   const targetCenter = edgeCenter(targetNode, { x: targetX, y: targetY })
 
-  const sourceAnchor = borderAnchor(sourceNode, sourceX, sourceY, targetCenter.x, targetCenter.y)
-  const targetAnchor = borderAnchor(targetNode, targetX, targetY, sourceCenter.x, sourceCenter.y)
+  const waypoints = edgeWaypoints(data)
+  // With waypoints, each end leaves the card on the side facing its nearest waypoint.
+  const sourceFacing = waypoints[0] ?? targetCenter
+  const targetFacing = waypoints[waypoints.length - 1] ?? sourceCenter
+  const sourceAnchor = borderAnchor(sourceNode, sourceX, sourceY, sourceFacing.x, sourceFacing.y)
+  const targetAnchor = borderAnchor(targetNode, targetX, targetY, targetFacing.x, targetFacing.y)
 
   const spec = relationSpec(data?.kind)
   const updateEdgeData = useBoards((state) => state.updateEdgeData)
@@ -207,9 +219,11 @@ function RelationEdgeComponent({
   const viewOnly = useSettings((state) => state.viewOnly)
   const { screenToFlowPosition } = useReactFlow<MindNode, MindEdge>()
   const commit = useBoards((state) => state.commit)
-  const [dragging, setDragging] = useState(false)
+  /** Index of the waypoint being dragged. */
+  const [dragging, setDragging] = useState<number | null>(null)
 
   const shape = resolveShape(data?.shape, globalShape)
+  const radius = data?.radius ?? DEFAULT_RADIUS[shape]
 
   // Group links read as structure, so they are drawn heavier than card links.
   const derivedCount = data?.derived?.count
@@ -225,7 +239,8 @@ function RelationEdgeComponent({
     sourceAnchor.position,
     targetAnchor,
     targetAnchor.position,
-    data?.bend,
+    waypoints,
+    radius,
   )
 
   // Untyped "related" edges stay unlabelled to keep dense boards readable; selecting
@@ -239,25 +254,59 @@ function RelationEdgeComponent({
   const label = data?.label ?? (periodLabel || (spec.kind === 'related' ? '' : spec.label))
   const showLabel = Boolean(label) || selected
 
-  const onBendPointerDown = (event: React.PointerEvent) => {
+  const setWaypoints = (points: Point[]) => updateEdgeData(id, { points: points.length ? points : undefined, bend: undefined })
+
+  /**
+   * Drags waypoint `index`; `insert` first adds a new one there. Listens on the
+   * window because inserting re-renders the handles under the pointer.
+   */
+  const startDrag = (event: React.PointerEvent, index: number, insert?: Point) => {
     if (viewOnly) return
     event.preventDefault()
     event.stopPropagation()
+    // History is pushed on the first real change, so a click alone leaves no undo step.
+    let committed = false
+    const change = (points: Point[]) => {
+      if (!committed) commit()
+      committed = true
+      setWaypoints(points)
+    }
+    if (insert) change([...waypoints.slice(0, index), insert, ...waypoints.slice(index)])
+    setDragging(index)
+
+    const move = (moveEvent: PointerEvent) => {
+      const { boards, activeBoardId } = useBoards.getState()
+      const edge = boards[activeBoardId ?? '']?.edges.find((entry) => entry.id === id)
+      const current = edgeWaypoints(edge?.data)
+      if (!current[index]) return
+      const point = screenToFlowPosition({ x: moveEvent.clientX, y: moveEvent.clientY })
+      // Neighbours along the line, so corners can be lined up into clean right angles.
+      const vertices = [sourceAnchor, ...current, targetAnchor]
+      for (const neighbour of [vertices[index], vertices[index + 2]]) {
+        if (!neighbour) continue
+        if (Math.abs(point.x - neighbour.x) < SNAP) point.x = neighbour.x
+        if (Math.abs(point.y - neighbour.y) < SNAP) point.y = neighbour.y
+      }
+      change(current.map((entry, entryIndex) => (entryIndex === index ? point : entry)))
+    }
+    const up = () => {
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', up)
+      setDragging(null)
+    }
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', up)
+  }
+
+  const removeWaypoint = (index: number) => {
+    if (viewOnly) return
     commit()
-    event.currentTarget.setPointerCapture(event.pointerId)
-    setDragging(true)
+    setWaypoints(waypoints.filter((_, entry) => entry !== index))
   }
 
-  const onBendPointerMove = (event: React.PointerEvent) => {
-    if (!dragging) return
-    event.preventDefault()
-    updateEdgeData(id, { bend: screenToFlowPosition({ x: event.clientX, y: event.clientY }) })
-  }
-
-  const onBendPointerUp = (event: React.PointerEvent) => {
-    event.currentTarget.releasePointerCapture?.(event.pointerId)
-    setDragging(false)
-  }
+  // Segments between source, waypoints and target; a "+" in the middle of each adds a waypoint.
+  const controls = [sourceAnchor, ...waypoints, targetAnchor]
+  const editing = selected && !viewOnly && !derivedCount
 
   return (
     <>
@@ -331,9 +380,21 @@ function RelationEdgeComponent({
                     {shape === shapeOption && ' ✓'}
                   </DropdownMenuItem>
                 ))}
-                {data?.bend && (
-                  <DropdownMenuItem onSelect={() => updateEdgeData(id, { bend: undefined })}>
-                    Reset drag point
+                {shape !== 'bezier' && (
+                  <>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuLabel>Corners</DropdownMenuLabel>
+                    {CORNER_OPTIONS.map((option) => (
+                      <DropdownMenuItem key={option.radius} onSelect={() => updateEdgeData(id, { radius: option.radius })}>
+                        {option.label}
+                        {radius === option.radius && ' ✓'}
+                      </DropdownMenuItem>
+                    ))}
+                  </>
+                )}
+                {waypoints.length > 0 && (
+                  <DropdownMenuItem onSelect={() => updateEdgeData(id, { points: undefined, bend: undefined })}>
+                    Remove bend points
                   </DropdownMenuItem>
                 )}
                 <DropdownMenuSeparator />
@@ -347,21 +408,45 @@ function RelationEdgeComponent({
               </DropdownMenuContent>
             </DropdownMenu>
 
-            {/* Draggable midpoint: pull this dot to route the line by hand. */}
-            {selected && !viewOnly && (
-              <span
-                role="slider"
-                aria-label="Drag to bend the connection"
-                onPointerDown={onBendPointerDown}
-                onPointerMove={onBendPointerMove}
-                onPointerUp={onBendPointerUp}
-                className={cn(
-                  'bg-primary nodrag nopan block size-4 cursor-grab rounded-full border-2 border-background shadow',
-                  dragging && 'cursor-grabbing',
-                )}
-              />
-            )}
           </div>
+        </EdgeLabelRenderer>
+      )}
+
+      {editing && (
+        <EdgeLabelRenderer>
+          {controls.slice(1).map((end, index) => {
+            const start = controls[index]!
+            if (Math.hypot(end.x - start.x, end.y - start.y) < 48) return null
+            const mid = { x: (start.x + end.x) / 2, y: (start.y + end.y) / 2 }
+            return (
+              <span
+                key={`add-${index}`}
+                role="button"
+                aria-label="Drag to add a bend point"
+                title="Drag to add a bend point"
+                onPointerDown={(event) => startDrag(event, index, mid)}
+                className="nodrag nopan bg-background text-primary border-primary/70 absolute flex size-3.5 cursor-copy items-center justify-center rounded-full border text-[10px] leading-none opacity-70 shadow-sm hover:opacity-100"
+                style={{ transform: `translate(-50%, -50%) translate(${mid.x}px, ${mid.y}px)`, pointerEvents: 'all' }}
+              >
+                +
+              </span>
+            )
+          })}
+          {waypoints.map((point, index) => (
+            <span
+              key={`point-${index}`}
+              role="slider"
+              aria-label="Drag to move the bend point, double-click to remove it"
+              title="Drag to move · double-click to remove"
+              onPointerDown={(event) => startDrag(event, index)}
+              onDoubleClick={() => removeWaypoint(index)}
+              className={cn(
+                'bg-primary nodrag nopan border-background absolute block size-3.5 cursor-grab rounded-full border-2 shadow',
+                dragging === index && 'cursor-grabbing',
+              )}
+              style={{ transform: `translate(-50%, -50%) translate(${point.x}px, ${point.y}px)`, pointerEvents: 'all' }}
+            />
+          ))}
         </EdgeLabelRenderer>
       )}
     </>

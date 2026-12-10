@@ -73,3 +73,22 @@ describe('normalizeBoard', () => {
     expect(normalized.viewport).toEqual({ x: 0, y: 0, zoom: 1 })
   })
 })
+
+describe('connections from older boards', () => {
+  it('keep their single bend point and shape through load and save', () => {
+    const legacy = {
+      ...board,
+      edges: [
+        {
+          id: 'edge:1',
+          type: 'relation',
+          source: 'note:1',
+          target: 'frame:1',
+          data: { kind: 'supports', shape: 'smoothstep', bend: { x: 40, y: 50 } },
+        },
+      ],
+    } as Board
+    const [loaded] = parseBoardsFile(serializeBoardFile(legacy)).boards
+    expect(loaded!.edges[0]!.data).toEqual({ kind: 'supports', shape: 'smoothstep', bend: { x: 40, y: 50 } })
+  })
+})

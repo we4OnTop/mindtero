@@ -112,6 +112,20 @@ export interface Gap {
 
 const SEVERITY_ORDER: Record<GapSeverity, number> = { high: 0, medium: 1, low: 2 }
 
+let gapCache: { nodes: MindNode[]; edges: MindEdge[]; gaps: Gap[] } | null = null
+
+/**
+ * `findGaps` for render paths. The view bar and canvas ask on every store change;
+ * while a card is being dragged the last answer is kept and refreshed on drop.
+ */
+export function boardGaps(nodes: MindNode[], edges: MindEdge[]): Gap[] {
+  if (gapCache && gapCache.edges === edges && (gapCache.nodes === nodes || nodes.some((node) => node.dragging))) {
+    return gapCache.gaps
+  }
+  gapCache = { nodes, edges, gaps: findGaps(nodes, edges) }
+  return gapCache.gaps
+}
+
 /** Weak spots in the argument, most serious first. */
 export function findGaps(nodes: MindNode[], edges: MindEdge[]): Gap[] {
   const gaps: Gap[] = []

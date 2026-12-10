@@ -196,8 +196,12 @@ export type RelationEdgeData = {
   note?: string
   /** Line routing style; falls back to the global default. */
   shape?: EdgeShape
-  /** Manually dragged control point (flow coordinates) that bends the line. */
+  /** Legacy single bend point (boards before waypoints); read as `points: [bend]`. */
   bend?: { x: number; y: number }
+  /** Hand-placed waypoints (flow coordinates) the line is routed through, in order. */
+  points?: { x: number; y: number }[]
+  /** Corner rounding in px for straight and squared lines; unset uses the shape's default. */
+  radius?: number
   /**
    * Computed group-to-group link shown in the "groups" detail level. Never stored
    * on a board; it summarises the connections between the members of two frames.

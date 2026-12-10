@@ -38,6 +38,6 @@ describe('newBundleRect', () => {
     const nodes = [note('a', 0, 0), note('b', 400, 0)]
     const rect = newBundleRect(nodes, [edge('x', 'a', 'b')])
     expect(rect.x + rect.width / 2).toBe(250)
-    expect(rect.height).toBeGreaterThanOrEqual(60)
+    expect(rect.height).toBeGreaterThanOrEqual(40)
   })
 })

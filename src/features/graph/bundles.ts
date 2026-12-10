@@ -9,7 +9,7 @@ import type { MindEdge, MindNode } from './types'
 
 /** Width of a new bar and the space each lane takes along it. */
 export const BUNDLE_THICKNESS = 14
-export const LANE_SPACING = 18
+export const LANE_SPACING = 6
 
 const center = (node: MindNode) => {
   const rect = nodeRect(node)
@@ -57,6 +57,6 @@ export function newBundleRect(nodes: MindNode[], edges: MindEdge[]): { x: number
   const ends = edges.flatMap((edge) => [edge.source, edge.target].flatMap((id) => (byId.has(id) ? [center(byId.get(id)!)] : [])))
   const mx = ends.reduce((sum, point) => sum + point.x, 0) / Math.max(ends.length, 1)
   const my = ends.reduce((sum, point) => sum + point.y, 0) / Math.max(ends.length, 1)
-  const height = Math.max(60, edges.length * LANE_SPACING + 24)
+  const height = Math.max(40, edges.length * LANE_SPACING + 24)
   return { x: mx - BUNDLE_THICKNESS / 2, y: my - height / 2, width: BUNDLE_THICKNESS, height }
 }

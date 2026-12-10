@@ -26,7 +26,7 @@ import { cn } from '@/lib/utils'
 import { useSettings } from '@/lib/settings'
 import { RELATIONS, RELATION_KINDS, relationSpec } from '../relations'
 import { useBoards } from '../store'
-import { bundleLanes } from '../bundles'
+import { bundleLanes, LANE_SPACING } from '../bundles'
 import { isOutlineShape } from '../nodes/card-look'
 import { CORNER_OPTIONS, DEFAULT_RADIUS, edgeWaypoints, orthogonalize, outlinePoint, polylineMidpoint, roundedPolylinePath, splinePath, type Point } from './edge-path'
 import { EDGE_ARROWS, EDGE_SHAPES, EDGE_SHAPE_LABELS, type EdgeArrow, type EdgeShape, type MindEdge, type MindNode } from '../types'
@@ -254,15 +254,17 @@ function laneThrough(
   const origin = bundle?.internals.positionAbsolute
   if (!lane || !origin || !width || !height) return null
   const [index, count] = lane.split('/').map(Number) as [number, number]
-  const t = (index + 0.5) / count
+  // Lanes sit tightly packed around the middle of the bar, however long it is.
+  const spacing = Math.min(LANE_SPACING, (Math.max(width, height) - 8) / count)
+  const offset = (index - (count - 1) / 2) * spacing
   const half = 10
   if (height >= width) {
     const x = origin.x + width / 2
-    const y = origin.y + height * t
+    const y = origin.y + height / 2 + offset
     const side = to.x >= from.x ? 1 : -1
     return [{ x: x - side * half, y }, { x: x + side * half, y }]
   }
-  const x = origin.x + width * t
+  const x = origin.x + width / 2 + offset
   const y = origin.y + height / 2
   const side = to.y >= from.y ? 1 : -1
   return [{ x, y: y - side * half }, { x, y: y + side * half }]

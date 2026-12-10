@@ -16,7 +16,7 @@ import {
   type Viewport,
   type XYPosition,
 } from '@xyflow/react'
-import { useCallback, useEffect, useMemo, useRef, type DragEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
 import { toast } from 'sonner'
 import { useSettings } from '@/lib/settings'
 import { cn } from '@/lib/utils'
@@ -37,6 +37,7 @@ import {
   createNoteNode,
   createRichTextNode,
   createTimelineNode,
+  createEdge,
   NODE_SIZE,
 } from './factory'
 import { GraphToolbar } from './graph-toolbar'
@@ -45,6 +46,7 @@ import { nodeTypes } from './nodes'
 import { RelationLegend } from './relation-legend'
 import { useBoards, useActiveBoard } from './store'
 import { getDragItems } from './dnd'
+import { attachPositions, sideAt, type Rect, type Side } from './drop-attach'
 import { defaultPeriod, publicationYear } from './timeline'
 import { linkToTimeline } from './timeline-links'
 import { nodeId, type MindEdge, type MindNode, type RelationEdgeData } from './types'
@@ -129,6 +131,28 @@ function relationFor(
   if (types.includes('question')) return { kind: DEFAULT_RELATION }
   if (types.includes('claim')) return { kind: 'supports' }
   return { kind: DEFAULT_RELATION }
+}
+
+/** While dragging over a card: a bar on the side the drop will attach to. */
+function AttachHint({ side, rect }: { side: Side; rect: Rect }) {
+  const thickness = 6
+  const offset = 10
+  const box =
+    side === 'left'
+      ? { x: rect.x - offset - thickness, y: rect.y, width: thickness, height: rect.height }
+      : side === 'right'
+        ? { x: rect.x + rect.width + offset, y: rect.y, width: thickness, height: rect.height }
+        : side === 'top'
+          ? { x: rect.x, y: rect.y - offset - thickness, width: rect.width, height: thickness }
+          : { x: rect.x, y: rect.y + rect.height + offset, width: rect.width, height: thickness }
+  return (
+    <ViewportPortal>
+      <div
+        className="bg-primary pointer-events-none absolute top-0 left-0 rounded-full shadow-[0_0_12px_var(--primary)]"
+        style={{ transform: `translate(${box.x}px, ${box.y}px)`, width: box.width, height: box.height }}
+      />
+    </ViewportPortal>
+  )
 }
 
 /** Gap badges, grouped per card and placed above it in flow coordinates. */
@@ -286,12 +310,12 @@ export function BoardCanvas() {
     (text: string, position: XYPosition) => {
       const nodes = useBoards.getState().boards[boardId ?? '']?.nodes ?? []
       const result = nodesFromText(text, position, nodes)
-      if (result.nodes.length === 0) return false
+      if (result.nodes.length === 0) return []
       addNodes(result.nodes)
       addEdges(result.edges)
       const quotes = result.nodes.filter((node) => node.type === 'note' && 'citation' in node.data && node.data.citation)
       if (quotes.length) toast.success(`${quotes.length} quote${quotes.length === 1 ? '' : 's'} added`)
-      return true
+      return result.nodes
     },
     [addEdges, addNodes, boardId],
   )
@@ -305,6 +329,7 @@ export function BoardCanvas() {
           description: `Only images up to ${MAX_IMAGE_BYTES / 1024 / 1024} MB can be dropped.`,
         })
       }
+      return nodes
     },
     [addNodes],
   )
@@ -322,7 +347,7 @@ export function BoardCanvas() {
         return
       }
       const text = transferText(data)
-      if (text && insertText(text, pastePosition())) event.preventDefault()
+      if (text && insertText(text, pastePosition()).length) event.preventDefault()
     }
     document.addEventListener('paste', onPaste)
     return () => document.removeEventListener('paste', onPaste)
@@ -475,22 +500,80 @@ export function BoardCanvas() {
     if (!moved) dropLastHistory()
   }, [boardId, dropLastHistory])
 
-  const onDragOver = useCallback((event: DragEvent) => {
-    if (!hasDroppableContent(event.dataTransfer.types)) return
-    // Text dropped into a note's own editor is that editor's business.
-    if (isTypingTarget(event.target)) return
-    event.preventDefault()
-    event.dataTransfer.dropEffect = 'copy'
+  /** Card and side a drop would attach to, shown while dragging over a card. */
+  const [attach, setAttach] = useState<{ id: string; side: Side; rect: Rect } | null>(null)
+
+  const attachTarget = useCallback(
+    (event: DragEvent): { node: MindNode; side: Side; rect: Rect } | null => {
+      const id = (event.target as Element | null)?.closest?.('.react-flow__node')?.getAttribute('data-id')
+      const node = id ? useBoards.getState().boards[boardId ?? '']?.nodes.find((entry) => entry.id === id) : undefined
+      // Frames take drops inside them; timelines have their own drop behaviour.
+      if (!node || node.type === 'frame' || node.type === 'timeline') return null
+      const rect = nodeRect(node)
+      return { node, rect, side: sideAt(rect, screenToFlowPosition({ x: event.clientX, y: event.clientY })) }
+    },
+    [boardId, screenToFlowPosition],
+  )
+
+  /** Links freshly dropped cards to the card they were dropped on. */
+  const connectDropped = useCallback(
+    (target: MindNode, cards: MindNode[]) => {
+      const nodes = useBoards.getState().boards[boardId ?? '']?.nodes ?? []
+      const edges = cards
+        .filter((card) => card.id !== target.id)
+        .map((card) => {
+          const relation = relationFor(target, card, nodes)
+          return { ...createEdge(target.id, card.id, relation.kind), data: { ...relation.data, kind: relation.kind } }
+        })
+      addEdges(edges)
+    },
+    [addEdges, boardId],
+  )
+
+  const onDragOver = useCallback(
+    (event: DragEvent) => {
+      if (!hasDroppableContent(event.dataTransfer.types)) return
+      // Text dropped into a note's own editor is that editor's business.
+      if (isTypingTarget(event.target)) return
+      event.preventDefault()
+      event.dataTransfer.dropEffect = 'copy'
+      const hit = attachTarget(event)
+      setAttach((current) =>
+        current?.id === hit?.node.id && current?.side === hit?.side ? current : hit && { id: hit.node.id, side: hit.side, rect: hit.rect },
+      )
+    },
+    [attachTarget],
+  )
+
+  const onDragLeave = useCallback((event: DragEvent) => {
+    // dragleave also fires when moving between child elements; only leaving the canvas counts.
+    if (!wrapperRef.current?.contains(event.relatedTarget as globalThis.Node | null)) setAttach(null)
   }, [])
 
   const onDrop = useCallback(
     (event: DragEvent) => {
+      setAttach(null)
       if (isTypingTarget(event.target)) return
-      const position = screenToFlowPosition({ x: event.clientX, y: event.clientY })
+      const hit = attachTarget(event)
+      const dropAt = screenToFlowPosition({ x: event.clientX, y: event.clientY })
+      // Dropped on a card's side: the new card lands next to it on that side.
+      const position = hit ? attachPositions(hit.rect, hit.side, [NODE_SIZE.note])[0]! : dropAt
       const items = getDragItems(event)
 
       if (items.length > 0) {
         event.preventDefault()
+        if (hit) {
+          const existing = new Map(
+            (useBoards.getState().boards[boardId ?? '']?.nodes ?? []).map((node) => [node.id, node]),
+          )
+          const freshItems = items.filter((item) => !existing.has(nodeId.item(item.key)))
+          const spots = attachPositions(hit.rect, hit.side, freshItems.map(() => NODE_SIZE.item))
+          const fresh = freshItems.map((item, index) => createItemNode(item, spots[index]!))
+          addNodes(fresh)
+          // Items already on the board are linked where they are, not moved.
+          connectDropped(hit.node, items.map((item) => existing.get(nodeId.item(item.key)) ?? fresh.find((node) => node.data.itemKey === item.key)!))
+          return
+        }
         // Library items dropped onto a timeline become cards next to it, connected
         // to it with a period — the same as drawing the lines by hand.
         const timelineId = (event.target as Element | null)
@@ -534,17 +617,22 @@ export function BoardCanvas() {
       const files = [...event.dataTransfer.files]
       if (files.length) {
         event.preventDefault()
-        void insertFiles(files, position)
+        void insertFiles(files, position).then((nodes) => {
+          if (hit && nodes.length) connectDropped(hit.node, nodes)
+        })
         return
       }
 
       const text = transferText(event.dataTransfer)
       if (text) {
         event.preventDefault()
-        insertText(text, position)
+        const nodes = insertText(text, position)
+        // A quote may bring its source card along; the quote itself is what gets linked.
+        const card = nodes.find((node) => node.type === 'note') ?? nodes[0]
+        if (hit && card) connectDropped(hit.node, [card])
       }
     },
-    [addNodes, boardId, commit, insertFiles, insertText, screenToFlowPosition],
+    [addNodes, attachTarget, boardId, commit, connectDropped, insertFiles, insertText, screenToFlowPosition],
   )
 
   const placeNode = useCallback(
@@ -636,6 +724,7 @@ export function BoardCanvas() {
         onMoveEnd={onMoveEnd}
         onDrop={viewOnly ? undefined : onDrop}
         onDragOver={viewOnly ? undefined : onDragOver}
+        onDragLeave={viewOnly ? undefined : onDragLeave}
         onPaneClick={onPaneClick}
         onNodeClick={onNodeClick}
         onNodeMouseEnter={onNodeMouseEnter}
@@ -690,6 +779,7 @@ export function BoardCanvas() {
           </div>
         </Panel>
         {showGaps && <GapBadges gaps={view.gaps} nodes={view.nodes} />}
+        {attach && <AttachHint {...attach} />}
         <Panel position="bottom-left" className="!m-3">
           <RelationLegend />
         </Panel>

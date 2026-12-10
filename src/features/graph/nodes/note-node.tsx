@@ -2,11 +2,6 @@ import { NodeToolbar, Position, type NodeProps } from '@xyflow/react'
 import { BookOpen, ExternalLink, Quote, Trash2 } from 'lucide-react'
 import { memo, useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { openExternal } from '@/lib/desktop'
 import { cn } from '@/lib/utils'
@@ -15,7 +10,7 @@ import { accentClasses } from '../accents'
 import { quoteOpenPdfUrl } from '../quote-parse'
 import { useBoards } from '../store'
 import type { NoteNode, NoteNodeData } from '../types'
-import { AccentMenuItems } from './accent-menu'
+import { CardSurface, LookPopover } from './card-look'
 import { EdgeZones } from './handles'
 import { NodeTags } from './node-tags'
 import { WidthResizer } from './width-resizer'
@@ -67,19 +62,12 @@ function NoteNodeComponent({ id, data, selected }: NodeProps<NoteNode>) {
               <TooltipContent>Show the source in Zotero</TooltipContent>
             </Tooltip>
           )}
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button size="icon-xs" variant="ghost" aria-label="Note colour">
-                <span className={cn('size-3 rounded-full', accents.dot)} />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="start">
-              <AccentMenuItems
-                value={data.accent}
-                onSelect={(accent) => updateNodeData(id, { accent })}
-              />
-            </DropdownMenuContent>
-          </DropdownMenu>
+          <LookPopover
+            value={data.look}
+            disabled={viewOnly}
+            onBegin={commit}
+            onChange={(look) => updateNodeData(id, { look })}
+          />
           <Button
             size="icon-xs"
             variant="ghost"
@@ -92,7 +80,8 @@ function NoteNodeComponent({ id, data, selected }: NodeProps<NoteNode>) {
         </div>
       </NodeToolbar>
 
-      <div
+      <CardSurface
+        look={data.look}
         className={cn(
           'flex min-h-[72px] w-full flex-col rounded-xl border p-3 shadow-sm transition-shadow',
           accents.soft,
@@ -136,7 +125,7 @@ function NoteNodeComponent({ id, data, selected }: NodeProps<NoteNode>) {
           <p className="text-muted-foreground mt-1.5 truncate text-[11px]">{data.sourceTitle}</p>
         )}
         {!editing && <NodeTags id={id} own={data.tags} />}
-      </div>
+      </CardSurface>
 
       <EdgeZones />
     </>

@@ -1,4 +1,4 @@
-import { BookOpen, Layers, MousePointerClick, Tags, Trash2 } from 'lucide-react'
+import { ArrowLeftRight, BookOpen, Layers, MousePointerClick, Tags, Trash2 } from 'lucide-react'
 import { useState } from 'react'
 import { toast } from 'sonner'
 import { Badge } from '@/components/ui/badge'
@@ -14,7 +14,9 @@ import { openExternal } from '@/lib/desktop'
 import { quoteOpenPdfUrl } from '../quote-parse'
 import { ACCENT_CLASSES, ACCENT_LABELS } from '../accents'
 import { createTagFrame, frameBounds } from '../factory'
-import { EDGE_SHAPES, EDGE_SHAPE_LABELS } from '../types'
+import { EDGE_ARROWS, EDGE_SHAPES, EDGE_SHAPE_LABELS } from '../types'
+import { ARROW_LABELS } from '../edges/relation-edge'
+import { LookEditor } from '../nodes/card-look'
 import { CORNER_OPTIONS, DEFAULT_RADIUS } from '../edges/edge-path'
 import { RELATIONS, RELATION_KINDS } from '../relations'
 import { useActiveBoard, useBoards } from '../store'
@@ -114,14 +116,35 @@ function EdgeInspector({ edge }: { edge: MindEdge }) {
   const updateEdgeData = useBoards((state) => state.updateEdgeData)
   const removeEdges = useBoards((state) => state.removeEdges)
   const viewOnly = useSettings((state) => state.viewOnly)
+  const reverseEdges = useBoards((state) => state.reverseEdges)
   const current = edge.data?.kind ?? 'related'
   const shape = edge.data?.shape ?? 'bezier'
+  const arrow = edge.data?.arrow ?? (RELATIONS[current].marker === 'none' ? 'none' : 'end')
 
   return (
     <div className="space-y-4 p-4">
       <h2 className="text-base font-semibold">Connection</h2>
 
       <PeriodEditor edge={edge} />
+
+      <div className="space-y-1.5">
+        <Label className="text-muted-foreground text-xs">Direction</Label>
+        <Button size="sm" variant="outline" className="w-full" disabled={viewOnly} onClick={() => reverseEdges([edge.id])}>
+          <ArrowLeftRight /> Reverse direction (R)
+        </Button>
+        <div className="grid grid-cols-2 gap-1.5">
+          {EDGE_ARROWS.map((option) => (
+            <Button
+              key={option}
+              size="sm"
+              variant={arrow === option ? 'secondary' : 'outline'}
+              onClick={() => updateEdgeData(edge.id, { arrow: option })}
+            >
+              {ARROW_LABELS[option]}
+            </Button>
+          ))}
+        </div>
+      </div>
 
       <div className="space-y-1.5">
         <Label className="text-muted-foreground text-xs">Your label on the line</Label>
@@ -223,6 +246,9 @@ function MultiSelection({ nodes }: { nodes: MindNode[] }) {
   const commit = useBoards((state) => state.commit)
   const viewOnly = useSettings((state) => state.viewOnly)
   const [tag, setTag] = useState('')
+  const styleable = nodes.filter(
+    (node): node is Extract<MindNode, { type: 'note' | 'richText' }> => node.type === 'note' || node.type === 'richText',
+  )
 
   const groupIntoTagFrame = () => {
     const name = tag.trim()
@@ -265,6 +291,22 @@ function MultiSelection({ nodes }: { nodes: MindNode[] }) {
           }}
         />
       </div>
+
+      {styleable.length > 0 && !viewOnly && (
+        <div className="space-y-1.5">
+          <Label className="text-muted-foreground text-xs">
+            Shape and colours for {styleable.length} note{styleable.length === 1 ? '' : 's'} and text block
+            {styleable.length === 1 ? '' : 's'}
+          </Label>
+          <LookEditor
+            value={styleable[0]!.data.look}
+            onBegin={commit}
+            onChange={(look) => {
+              for (const node of styleable) updateNodeData(node.id, { look })
+            }}
+          />
+        </div>
+      )}
 
       <Separator />
 

@@ -17,18 +17,13 @@ import {
 } from 'lucide-react'
 import { memo, useEffect, useState, type ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu'
 import { Separator } from '@/components/ui/separator'
 import { useSettings } from '@/lib/settings'
 import { cn } from '@/lib/utils'
 import { accentClasses } from '../accents'
 import { useBoards } from '../store'
 import type { RichTextNode } from '../types'
-import { AccentMenuItems } from './accent-menu'
+import { CardSurface, LookPopover } from './card-look'
 import { EdgeZones } from './handles'
 import { NodeTags } from './node-tags'
 import { WidthResizer } from './width-resizer'
@@ -176,16 +171,12 @@ function RichTextNodeComponent({ id, data, selected }: NodeProps<RichTextNode>) 
               <PenLine /> Edit
             </Button>
           )}
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button size="icon-xs" variant="ghost" aria-label="Block colour">
-                <span className={cn('size-3 rounded-full', accents.dot)} />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="start">
-              <AccentMenuItems value={data.accent} onSelect={(accent) => updateNodeData(id, { accent })} />
-            </DropdownMenuContent>
-          </DropdownMenu>
+          <LookPopover
+            value={data.look}
+            disabled={viewOnly}
+            onBegin={commit}
+            onChange={(look) => updateNodeData(id, { look })}
+          />
           <Button
             size="icon-xs"
             variant="ghost"
@@ -198,7 +189,8 @@ function RichTextNodeComponent({ id, data, selected }: NodeProps<RichTextNode>) 
         </div>
       </NodeToolbar>
 
-      <div
+      <CardSurface
+        look={data.look}
         className={cn(
           'bg-card text-card-foreground w-full rounded-xl border px-4 py-3 shadow-sm',
           data.accent && data.accent !== 'neutral' && accents.soft,
@@ -213,7 +205,7 @@ function RichTextNodeComponent({ id, data, selected }: NodeProps<RichTextNode>) 
       >
         <EditorContent editor={editor} className="mindtero-prose" />
         {!editing && <NodeTags id={id} own={data.tags} />}
-      </div>
+      </CardSurface>
 
       <EdgeZones />
     </>

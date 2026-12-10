@@ -18,14 +18,24 @@ import {
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuSeparator,
+  DropdownMenuShortcut,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
+import { ArrowLeftRight } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useSettings } from '@/lib/settings'
 import { RELATIONS, RELATION_KINDS, relationSpec } from '../relations'
 import { useBoards } from '../store'
-import { CORNER_OPTIONS, DEFAULT_RADIUS, edgeWaypoints, orthogonalize, polylineMidpoint, roundedPolylinePath, splinePath, type Point } from './edge-path'
-import { EDGE_SHAPES, EDGE_SHAPE_LABELS, type EdgeShape, type MindEdge, type MindNode } from '../types'
+import { isOutlineShape } from '../nodes/card-look'
+import { CORNER_OPTIONS, DEFAULT_RADIUS, edgeWaypoints, orthogonalize, outlinePoint, polylineMidpoint, roundedPolylinePath, splinePath, type Point } from './edge-path'
+import { EDGE_ARROWS, EDGE_SHAPES, EDGE_SHAPE_LABELS, type EdgeArrow, type EdgeShape, type MindEdge, type MindNode } from '../types'
+
+export const ARROW_LABELS: Record<EdgeArrow, string> = {
+  none: 'No arrows',
+  end: 'Arrow at end',
+  start: 'Arrow at start',
+  both: 'Arrows at both ends',
+}
 
 export const markerId = (kind: string) => `mindtero-arrow-${kind}`
 
@@ -39,7 +49,6 @@ export function EdgeMarkerDefs() {
       <defs>
         {RELATION_KINDS.map((kind) => {
           const spec = RELATIONS[kind]
-          if (spec.marker === 'none') return null
           return (
             <marker
               key={kind}
@@ -52,7 +61,7 @@ export function EdgeMarkerDefs() {
               orient="auto-start-reverse"
               markerUnits="strokeWidth"
             >
-              {spec.marker === 'arrowclosed' ? (
+              {spec.marker !== 'arrow' ? (
                 <path d="M 1 1 L 11 6 L 1 11 z" fill={spec.color} />
               ) : (
                 <path
@@ -95,6 +104,16 @@ function borderAnchor(
   const center = { x: origin.x + width / 2, y: origin.y + height / 2 }
   const dx = otherX - center.x
   const dy = otherY - center.y
+
+  const shape = node && 'look' in node.data ? node.data.look?.shape : undefined
+  if (isOutlineShape(shape)) {
+    const point = outlinePoint(shape, center, width / 2, height / 2, { x: otherX, y: otherY })
+    const position =
+      Math.abs(dx) / width >= Math.abs(dy) / height
+        ? dx > 0 ? Position.Right : Position.Left
+        : dy > 0 ? Position.Bottom : Position.Top
+    return { ...point, position }
+  }
 
   // Normalised so wide cards don't always pick top/bottom.
   const horizontal = Math.abs(dx) / (width / 2)
@@ -224,6 +243,8 @@ function RelationEdgeComponent({
 
   const shape = resolveShape(data?.shape, globalShape)
   const radius = data?.radius ?? DEFAULT_RADIUS[shape]
+  const arrow = data?.arrow ?? (spec.marker === 'none' ? 'none' : 'end')
+  const reverseEdges = useBoards((state) => state.reverseEdges)
 
   // Group links read as structure, so they are drawn heavier than card links.
   const derivedCount = data?.derived?.count
@@ -313,7 +334,8 @@ function RelationEdgeComponent({
       <BaseEdge
         id={id}
         path={path}
-        markerEnd={spec.marker === 'none' ? undefined : `url(#${markerId(spec.kind)})`}
+        markerEnd={arrow === 'end' || arrow === 'both' ? `url(#${markerId(spec.kind)})` : undefined}
+        markerStart={arrow === 'start' || arrow === 'both' ? `url(#${markerId(spec.kind)})` : undefined}
         style={{
           stroke: derivedCount ? 'var(--foreground)' : spec.color,
           strokeOpacity: derivedCount ? 0.55 : undefined,
@@ -367,6 +389,18 @@ function RelationEdgeComponent({
                       aria-hidden
                     />
                     {RELATIONS[kind].label}
+                  </DropdownMenuItem>
+                ))}
+                <DropdownMenuSeparator />
+                <DropdownMenuItem disabled={viewOnly} onSelect={() => reverseEdges([id])}>
+                  <ArrowLeftRight /> Reverse direction
+                  <DropdownMenuShortcut>R</DropdownMenuShortcut>
+                </DropdownMenuItem>
+                <DropdownMenuLabel>Arrows</DropdownMenuLabel>
+                {EDGE_ARROWS.map((option) => (
+                  <DropdownMenuItem key={option} onSelect={() => updateEdgeData(id, { arrow: option })}>
+                    {ARROW_LABELS[option]}
+                    {arrow === option && ' ✓'}
                   </DropdownMenuItem>
                 ))}
                 <DropdownMenuSeparator />

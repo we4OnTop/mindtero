@@ -1,4 +1,4 @@
-import type { EdgeShape as EdgeShapeSetting } from '@/features/graph/types'
+import type { CardLook, EdgeShape as EdgeShapeSetting } from '@/features/graph/types'
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 import { DEFAULT_BASE_URL } from '@/features/zotero/local-api'
@@ -22,6 +22,9 @@ export interface SettingsState {
   apiKey: string
   /** Auto-refresh item snapshots on a board when Zotero is reachable. */
   autoRehydrate: boolean
+  /** Named card styles the user saved; applying one copies it onto the card. */
+  lookPresets: { name: string; look: CardLook }[]
+  setLookPresets: (presets: { name: string; look: CardLook }[]) => void
   setMode: (mode: SourceMode) => void
   setBaseUrl: (baseUrl: string) => void
   setLibrary: (type: ZoteroLibraryType, id: number) => void
@@ -43,6 +46,7 @@ const DEFAULTS = {
   viewOnly: false,
   apiKey: '',
   autoRehydrate: true,
+  lookPresets: [] as { name: string; look: CardLook }[],
 }
 
 export const CITATION_STYLES = [
@@ -66,6 +70,7 @@ export const useSettings = create<SettingsState>()(
       toggleViewOnly: () => set((state) => ({ viewOnly: !state.viewOnly })),
       setApiKey: (apiKey) => set({ apiKey }),
       setAutoRehydrate: (autoRehydrate) => set({ autoRehydrate }),
+      setLookPresets: (lookPresets) => set({ lookPresets }),
       reset: () => set(DEFAULTS),
     }),
     { name: 'mindtero.settings', version: 1 },

@@ -72,6 +72,8 @@ export interface BoardsState {
   setNodeAccent: (id: string, accent: Accent) => void
   removeNodes: (ids: string[]) => void
   removeEdges: (ids: string[]) => void
+  /** Swaps start and end of connections, keeping their route. */
+  reverseEdges: (ids: string[]) => void
   /** Replaces snapshots for item nodes whose keys are present in `snapshots`. */
   refreshSnapshots: (snapshots: Record<string, ItemSnapshot>) => void
 
@@ -330,6 +332,27 @@ export const useBoards = create<BoardsState>()(
           })),
 
         setNodeAccent: (id, accent) => get().updateNodeData(id, { accent } as Partial<MindNode['data']>),
+
+        reverseEdges: (ids) => {
+          const wanted = new Set(ids)
+          if (wanted.size === 0) return
+          pushHistory()
+          mutateActive((board) => ({
+            nodes: board.nodes,
+            edges: board.edges.map((edge) => {
+              if (!wanted.has(edge.id) || edge.data?.derived) return edge
+              const points = edge.data?.points ? [...edge.data.points].reverse() : undefined
+              return {
+                ...edge,
+                source: edge.target,
+                target: edge.source,
+                sourceHandle: edge.targetHandle,
+                targetHandle: edge.sourceHandle,
+                ...(points && edge.data ? { data: { ...edge.data, points } } : {}),
+              }
+            }),
+          }))
+        },
 
         removeNodes: (ids) => {
           if (ids.length === 0) return

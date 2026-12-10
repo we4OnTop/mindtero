@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { edgeWaypoints, orthogonalize, polylineMidpoint, roundedPolylinePath, splinePath } from './edge-path'
+import { edgeWaypoints, orthogonalize, outlinePoint, polylineMidpoint, roundedPolylinePath, splinePath } from './edge-path'
 
 describe('edgeWaypoints', () => {
   it('reads the legacy single bend point of older boards', () => {
@@ -50,5 +50,18 @@ describe('splinePath', () => {
 describe('polylineMidpoint', () => {
   it('finds the halfway point by length', () => {
     expect(polylineMidpoint([{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 100 }])).toEqual({ x: 100, y: 0 })
+  })
+})
+
+describe('outlinePoint', () => {
+  const center = { x: 0, y: 0 }
+  it('meets an ellipse and a diamond on their outline', () => {
+    expect(outlinePoint('ellipse', center, 100, 50, { x: 500, y: 0 })).toEqual({ x: 100, y: 0 })
+    const onDiamond = outlinePoint('diamond', center, 100, 50, { x: 100, y: 50 })
+    expect(onDiamond.x / 100 + onDiamond.y / 50).toBeCloseTo(1)
+  })
+  it('meets the flat top of a hexagon and its pointy side', () => {
+    expect(outlinePoint('hexagon', center, 100, 50, { x: 0, y: -300 })).toEqual({ x: 0, y: -50 })
+    expect(outlinePoint('hexagon', center, 100, 50, { x: 300, y: 0 })).toEqual({ x: 100, y: 0 })
   })
 })

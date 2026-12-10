@@ -102,3 +102,30 @@ export function polylineMidpoint(points: Point[]): Point {
   }
   return points[points.length - 1]!
 }
+
+/**
+ * Where a line from the centre of a non-rectangular card towards `toward` crosses
+ * its outline. In coordinates scaled to the half-size (u, v in -1..1) every outline
+ * is `f(u, v) = 1`, so the crossing is the ray scaled by 1 / f.
+ */
+export function outlinePoint(
+  shape: 'ellipse' | 'diamond' | 'hexagon',
+  center: Point,
+  halfWidth: number,
+  halfHeight: number,
+  toward: Point,
+): Point {
+  const dx = toward.x - center.x
+  const dy = toward.y - center.y
+  const u = Math.abs(dx) / halfWidth
+  const v = Math.abs(dy) / halfHeight
+  const f =
+    shape === 'ellipse'
+      ? Math.hypot(u, v)
+      : shape === 'diamond'
+        ? u + v
+        : // Pointy left/right, flat top/bottom; corners at u = ±0.5 (see SHAPE_POINTS).
+          Math.max(v, u + 0.5 * v)
+  if (f === 0) return center
+  return { x: center.x + dx / f, y: center.y + dy / f }
+}

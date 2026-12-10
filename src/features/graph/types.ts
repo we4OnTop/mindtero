@@ -15,6 +15,20 @@ export type Accent = (typeof ACCENTS)[number]
  * Denormalised copy of the Zotero fields a node needs to render. Keeps boards
  * readable while Zotero is closed; refreshed from the API whenever it is running.
  */
+/** Outline of a mind-map card. `rounded` is how cards have always looked. */
+export const CARD_SHAPES = ['rounded', 'rect', 'pill', 'ellipse', 'diamond', 'hexagon'] as const
+export type CardShape = (typeof CARD_SHAPES)[number]
+
+/** Free styling of a card; every field is optional so older boards render unchanged. */
+export type CardLook = {
+  shape?: CardShape
+  /** CSS colour, usually #rrggbb. Overrides the accent tint. */
+  fill?: string
+  border?: string
+  borderWidth?: number
+  borderStyle?: 'solid' | 'dashed' | 'dotted'
+}
+
 export type ItemSnapshot = {
   key: string
   title: string
@@ -58,6 +72,7 @@ export type NoteNodeData = {
   attachmentKey?: string
   /** 1-based page index inside the PDF (not the printed page label). */
   pdfPage?: number
+  look?: CardLook
   /** Zotero annotation key, so Zotero can jump straight to the highlight. */
   annotationKey?: string
   /** `library` or `groups/<id>`, as used in zotero:// URLs. */
@@ -127,6 +142,7 @@ export type RichTextNodeData = {
   /** Tiptap/ProseMirror document. Stored as JSON, never as HTML. */
   doc: JSONContent | null
   accent?: Accent
+  look?: CardLook
   tags?: string[]
 }
 
@@ -189,11 +205,16 @@ export const EDGE_SHAPE_LABELS: Record<EdgeShape, string> = {
   smoothstep: 'Rounded corners',
 }
 
+export const EDGE_ARROWS = ['none', 'end', 'start', 'both'] as const
+export type EdgeArrow = (typeof EDGE_ARROWS)[number]
+
 export type RelationEdgeData = {
   kind: RelationKind
   /** Overrides the relation's default label. */
   label?: string
   note?: string
+  /** Arrowheads; unset uses the relation's own (an arrow at the end, or none for `related`/`context`). */
+  arrow?: EdgeArrow
   /** Line routing style; falls back to the global default. */
   shape?: EdgeShape
   /** Legacy single bend point (boards before waypoints); read as `points: [bend]`. */

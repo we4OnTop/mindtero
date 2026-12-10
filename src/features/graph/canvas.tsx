@@ -61,8 +61,23 @@ const DEFAULT_EDGE_OPTIONS: DefaultEdgeOptions = {
  */
 const deleteKeyCodes: ['Delete', 'Backspace'] = ['Delete', 'Backspace']
 
+// Props handed to React Flow keep their identity between renders: a fresh array or
+// callback on every render made React Flow re-render every card and line per drag frame.
+const MULTI_SELECT_KEYS = ['Meta', 'Control']
+const PAN_BUTTONS = [1, 2]
+const PRO_OPTIONS = { hideAttribution: false }
+
 /** Below React Flow's +1000 selection lift, so frames never cover cards. */
 const FRAME_Z_INDEX = -1001
+
+/** Frames with their z-index, reused while the stored frame is unchanged so React Flow skips them. */
+const layeredFrames = new WeakMap<MindNode, MindNode>()
+function layered(node: MindNode): MindNode {
+  if (node.type !== 'frame') return node
+  let view = layeredFrames.get(node)
+  if (!view) layeredFrames.set(node, (view = { ...node, zIndex: FRAME_Z_INDEX }))
+  return view
+}
 
 /** The viewport a board carries before it has ever been framed or panned. */
 function isUnframed(viewport: Viewport): boolean {
@@ -237,6 +252,12 @@ export function BoardCanvas() {
         setTool('select')
         return
       }
+      if (event.key.toLowerCase() === 'r' && !useSettings.getState().viewOnly) {
+        const { boards, activeBoardId, reverseEdges } = useBoards.getState()
+        const selected = (boards[activeBoardId ?? '']?.edges ?? []).filter((edge) => edge.selected)
+        if (selected.length) reverseEdges(selected.map((edge) => edge.id))
+        return
+      }
       const next = TOOLS.find((candidate) => TOOL_SHORTCUTS[candidate].toLowerCase() === event.key.toLowerCase())
       if (next && (!PLACEMENT_TOOLS.has(next) || !useSettings.getState().viewOnly)) setTool(next)
     }
@@ -312,9 +333,7 @@ export function BoardCanvas() {
     // React Flow lifts selected nodes by 1000 z-levels, which put a selected frame
     // in front of its own cards (greyed out and unclickable). Frames render far
     // enough behind that even selected they stay under every card.
-    const nodes = (board?.nodes ?? []).map((node) =>
-      node.type === 'frame' ? { ...node, zIndex: FRAME_Z_INDEX } : node,
-    )
+    const nodes = (board?.nodes ?? []).map(layered)
     const edges = board?.edges ?? []
     const hidden = new Set<string>()
 
@@ -580,6 +599,14 @@ export function BoardCanvas() {
     [onPaneClick, tool],
   )
 
+  const onMoveEnd = useCallback((_: unknown, viewport: Viewport) => setViewport(viewport), [setViewport])
+  const onNodeMouseEnter = useCallback((_: unknown, node: Node) => setHoverNodeId(node.id), [setHoverNodeId])
+  const onNodeMouseLeave = useCallback(() => setHoverNodeId(null), [setHoverNodeId])
+  const defaultEdgeOptions = useMemo(
+    () => ({ ...DEFAULT_EDGE_OPTIONS, data: { kind: DEFAULT_RELATION, shape: edgeShape } }),
+    [edgeShape],
+  )
+
   if (!board) return null
 
   const selecting = tool === 'select'
@@ -606,19 +633,16 @@ export function BoardCanvas() {
         onNodeDragStart={onNodeDragStart}
         onNodeDrag={onNodeDrag}
         onNodeDragStop={onNodeDragStop}
-        onMoveEnd={(_, viewport) => setViewport(viewport)}
+        onMoveEnd={onMoveEnd}
         onDrop={viewOnly ? undefined : onDrop}
         onDragOver={viewOnly ? undefined : onDragOver}
         onPaneClick={onPaneClick}
         onNodeClick={onNodeClick}
-        onNodeMouseEnter={(_, node) => setHoverNodeId(node.id)}
-        onNodeMouseLeave={() => setHoverNodeId(null)}
+        onNodeMouseEnter={onNodeMouseEnter}
+        onNodeMouseLeave={onNodeMouseLeave}
         nodeTypes={nodeTypes}
         edgeTypes={edgeTypes}
-        defaultEdgeOptions={{
-          ...DEFAULT_EDGE_OPTIONS,
-          data: { kind: DEFAULT_RELATION, shape: edgeShape },
-        }}
+        defaultEdgeOptions={defaultEdgeOptions}
         defaultViewport={board.viewport}
         // Loose mode lets any handle act as both source and target, which suits
         // free-form mind mapping better than strict source→target handles.
@@ -627,11 +651,11 @@ export function BoardCanvas() {
         connectionRadius={28}
         selectionMode={SelectionMode.Partial}
         deleteKeyCode={viewOnly ? null : deleteKeyCodes}
-        multiSelectionKeyCode={['Meta', 'Control']}
+        multiSelectionKeyCode={MULTI_SELECT_KEYS}
         panOnScroll
         // Select: left-drag draws a selection box. Hand: every drag pans.
         selectionOnDrag={!viewOnly && selecting}
-        panOnDrag={hand ? true : [1, 2]}
+        panOnDrag={hand ? true : PAN_BUTTONS}
         zoomOnDoubleClick={false}
         minZoom={0.15}
         maxZoom={2.5}
@@ -640,7 +664,7 @@ export function BoardCanvas() {
         nodesConnectable={!viewOnly && selecting}
         elementsSelectable={!hand}
         edgesReconnectable={false}
-        proOptions={{ hideAttribution: false }}
+        proOptions={PRO_OPTIONS}
         className="bg-background"
       >
         <Background variant={BackgroundVariant.Dots} gap={20} size={1} className="opacity-60" />
